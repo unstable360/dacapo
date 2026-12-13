@@ -155,7 +155,7 @@ test('piece: Strike together gives a timing cue and accepts a close retry', asyn
 
   await page.keyboard.press('z');
   await page.keyboard.down('a');
-  // Hold the octave shortcut long enough to space the two attacks beyond the window.
+  // Hold the octave shortcut long enough to space the two presses beyond the window.
   await page.keyboard.press('x', { delay: 200 });
   await page.keyboard.down('d');
   await expect(score.locator('.is-pressed')).toHaveCount(2);
@@ -164,7 +164,7 @@ test('piece: Strike together gives a timing cue and accepts a close retry', asyn
   await page.keyboard.up('a');
   await page.keyboard.up('d');
   await page.evaluate(() => {
-    // Send both attacks in one task so transport latency cannot skew their timestamps.
+    // Send both key presses in one task so transport latency cannot skew their timestamps.
     for (const code of ['KeyZ', 'KeyA', 'KeyX', 'KeyD']) {
       window.dispatchEvent(new KeyboardEvent('keydown', { code, cancelable: true }));
     }

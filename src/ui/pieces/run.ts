@@ -52,7 +52,7 @@ export interface Run {
    * `step` is the step it fell on.
    */
   wrongKey: { midi: number; at: number; step: number } | null;
-  /** The most recent chord whose attacks were too far apart. */
+  /** The most recent chord whose keys were pressed too far apart. */
   spreadAt: number | null;
   /**
    * What was played, from the run's first key (docs/EXPRESSION.md, "Takes"); after the run ends it

@@ -126,7 +126,7 @@ describe('chord matching', () => {
     expect(press(chords, onG.state, 60, 2000)).toMatchObject({ kind: 'complete' });
   });
 
-  it.each(['hold', 'strike'] as const)('requires a new attack for a shared key in %s', (mode) => {
+  it.each(['hold', 'strike'] as const)('requires a new press for a shared key in %s', (mode) => {
     const first = press(chords, startWait(chords, undefined, mode)!, 60, 0).state;
     const second = press(chords, first, 64, 10).state;
     const next = press(chords, second, 67, 20);
@@ -137,7 +137,7 @@ describe('chord matching', () => {
     expect(press(chords, release(onA.state, 60), 60, 50).kind).toBe('finished');
   });
 
-  it('rejects attacks outside 120 ms and uses the new attack when a key is re-struck', () => {
+  it('rejects presses more than 120 ms apart and uses the new time when a key is struck again', () => {
     const first = press(chords, startWait(chords, undefined, 'strike')!, 60, 0).state;
     const second = press(chords, first, 64, 100).state;
     expect(press(chords, second, 60, 110)).toMatchObject({ kind: 'ignored', state: second });

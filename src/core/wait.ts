@@ -1,6 +1,6 @@
 // Wait mode: the cursor waits for the current step's keys. By default any order counts; Pieces
-// can also require the keys to overlap or their attacks to be close together. Each step asks for
-// fresh attacks; tied continuations are already excluded by buildSteps. Wrong keys are counted,
+// can also require the keys to be held together or pressed close together. Each step asks for
+// fresh key presses; tied continuations are already excluded by buildSteps. Wrong keys are counted,
 // never blocking. A step with grace notes or an ornament waits for its principal: the ornament's
 // other keys count as neither right nor wrong, on the step and after it until a key of
 // the steps that follow is played (docs/EXPRESSION.md, "Playing them").
@@ -15,7 +15,7 @@ import type { Step } from './score.ts';
 
 export const CHORD_MATCHINGS = ['any', 'hold', 'strike'] as const;
 export type ChordMatching = (typeof CHORD_MATCHINGS)[number];
-export const CHORD_ATTACK_WINDOW_MS = 120;
+export const CHORD_PRESS_WINDOW_MS = 120;
 
 export interface WaitRange {
   /** Step indices, inclusive. */
@@ -34,8 +34,8 @@ export interface WaitState {
   pressed: readonly number[];
   /** Absent in Any order mode. */
   matching?: Exclude<ChordMatching, 'any'>;
-  /** Attack times of the current step's held keys, tracked only in strike mode. */
-  attacks?: ReadonlyMap<number, number>;
+  /** Press times of the current step's held keys, tracked only in strike mode. */
+  pressTimes?: ReadonlyMap<number, number>;
   /** Wrong presses on the current step. */
   wrong: number;
   /**
@@ -183,7 +183,7 @@ export function startWait(
     current,
     pressed: [],
     ...(matching !== 'any' && { matching }),
-    ...(matching === 'strike' && { attacks: new Map<number, number>() }),
+    ...(matching === 'strike' && { pressTimes: new Map<number, number>() }),
     wrong: 0,
     since: null,
     first,
@@ -200,9 +200,9 @@ export function startWait(
 export function release(state: WaitState, midi: number): WaitState {
   if (!state.matching || state.finished || !state.pressed.includes(midi)) return state;
   const pressed = state.pressed.filter((key) => key !== midi);
-  const attacks = state.attacks && new Map(state.attacks);
-  attacks?.delete(midi);
-  return { ...state, pressed, ...(attacks && { attacks }) };
+  const pressTimes = state.pressTimes && new Map(state.pressTimes);
+  pressTimes?.delete(midi);
+  return { ...state, pressed, ...(pressTimes && { pressTimes }) };
 }
 
 export function press(
@@ -240,14 +240,14 @@ export function press(
   const credited = state.pressed.includes(midi);
   if (credited && state.matching) return { kind: 'ignored', state };
   const pressed = credited ? state.pressed : [...state.pressed, midi];
-  const attacks = state.attacks && new Map(state.attacks).set(midi, time);
-  const played = { ...state, since, pressed, carry: kept, ...(attacks && { attacks }) };
+  const pressTimes = state.pressTimes && new Map(state.pressTimes).set(midi, time);
+  const played = { ...state, since, pressed, carry: kept, ...(pressTimes && { pressTimes }) };
   if (pressed.length < step.midis.length) {
     return { kind: 'progress', state: played };
   }
-  if (attacks) {
-    const times = [...attacks.values()];
-    if (Math.max(...times) - Math.min(...times) > CHORD_ATTACK_WINDOW_MS)
+  if (pressTimes) {
+    const times = [...pressTimes.values()];
+    if (Math.max(...times) - Math.min(...times) > CHORD_PRESS_WINDOW_MS)
       return { kind: 'spread', state: played };
   }
   const record: StepRecord = {
@@ -308,7 +308,7 @@ export function press(
       ...rest,
       current: following,
       pressed: [],
-      ...(attacks && { attacks: new Map<number, number>() }),
+      ...(pressTimes && { pressTimes: new Map<number, number>() }),
       wrong: 0,
       since: time,
       laps: atEnd ? state.laps + 1 : state.laps,

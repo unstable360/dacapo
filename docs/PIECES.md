@@ -40,21 +40,25 @@ for drawing.
 
 ### Wait mode (default)
 
-- The cursor sits on the current step. Under **Options → Chord matching**, choose how its pitches
-  are checked. The setting is remembered in this browser for Pieces Wait mode.
+- The cursor sits on the current step. Choose **Options → Score → Chord matching** while
+  practising a piece in Wait mode. The browser remembers the choice for all pieces.
   - **Any order** credits each required pitch when pressed and keeps it credited after release.
   - **Hold together** (default) completes the step when all required keys are held together. The
     keys can be added as slowly as needed.
-  - **Strike together** also requires the earliest and latest attacks to be within 120 ms. When
-    all the keys are held but the attacks are too far apart, the app briefly shows a timing cue.
-- In Hold together and Strike together, a note is green only while its key is physically held,
-  even with the sustain pedal down. Each step requires fresh attacks. Written tie continuations
-  are excluded from the required keys and may sustain across the change. Wrong notes are counted
-  and shown without blocking a step. A step with grace notes or an ornament waits for its
-  principal. The ornament's other keys count as neither right nor wrong before the principal
-  and after it until a key of the steps that follow (X4). On a keyboard with fewer than 88 keys a
-  step waits for the keys the player has, the app plays the others, and a step with none of the
-  player's keys is passed ([PERSONAL.md](PERSONAL.md), "The instrument's keys").
+  - **Strike together** completes the step when all required keys are held together and the
+    first and last presses are at most 120 ms apart. If all the keys are held but the presses
+    are too far apart, the app briefly asks the player to play the notes closer together.
+- In Hold together and Strike together, a note is green while its key is physically held. It
+  loses the green highlight on release, even with the sustain pedal down. Press each step's
+  required keys anew. A tied note can carry through without a new press. Wrong notes are counted
+  and shown without blocking a step.
+- **Ornaments and grace notes.** The step waits for the principal note. The other notes of the
+  ornament count as neither right nor wrong unless the current step asks for them. After the
+  ornamented step, this allowance ends when the player presses a required key outside the
+  ornament. See [Ornaments and grace notes (X4)](EXPRESSION.md#ornaments-and-grace-notes-x4).
+- **Keyboards with fewer than 88 keys.** The app plays notes outside the configured range. If a
+  step contains no keys the player has, the cursor passes it automatically. See
+  [The instrument's keys](PERSONAL.md#the-instruments-keys-g6c).
 - Hand selection: right, left, both. Loop: choose a measure range (A–B); after the last step the
   cursor returns to A. "Start from measure n".
 - Per step: time to complete and wrong notes, used for the measure heatmap.
@@ -124,8 +128,8 @@ for drawing.
   the next occurrence of B that stays within bars A–B. So "bars 7–9 (2nd ending)" loops the second
   pass, while the whole piece keeps both passes. "Start from bar n" is its first occurrence, inside
   the loop if one is set.
-- **Wait mode.** Only key-downs count, so a key still held from the step before never completes a
-  step: the score must ask for it again and it must be struck again. The clock starts at the first
+- **Wait mode.** If the score asks for a key again, a key still held from the previous step
+  must be released and struck again. The clock starts at the first
   key of a run, not when the page opens. Without a loop the run finishes after its last step; with
   a loop it goes round until Finish. Each step's time is capped at 60 s in the summary. "Slowest
   bars" ranks written bars by mean time per step, both passes together. The summary also says in
