@@ -1886,6 +1886,11 @@ export const en = {
   'pieces.mode.wait': 'Wait',
   'pieces.mode.rhythm': 'Rhythm',
   'pieces.mode.memory': 'Memory',
+  'pieces.chordMatching': 'Chord matching',
+  'pieces.chordMatching.any': 'Any order',
+  'pieces.chordMatching.hold': 'Hold together',
+  'pieces.chordMatching.strike': 'Strike together',
+  'pieces.chordMatching.spread': 'Play the notes closer together.',
   'pieces.mode.help':
     'Wait: the score waits for each note. Rhythm: the score moves in time with a click, and every note is timed. Memory: the score fades bar by bar while you play from memory.',
   'pieces.options': 'Options',

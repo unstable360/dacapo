@@ -1791,6 +1791,11 @@ export const zhTW: Dictionary = {
   'pieces.mode.wait': '等待',
   'pieces.mode.rhythm': '節奏',
   'pieces.mode.memory': '背譜',
+  'pieces.chordMatching': '和弦判定',
+  'pieces.chordMatching.any': '任意順序',
+  'pieces.chordMatching.hold': '同時按住',
+  'pieces.chordMatching.strike': '同時按下',
+  'pieces.chordMatching.spread': '請讓各音的起奏時間更接近。',
   'pieces.mode.help':
     '等待：樂譜會等你彈完每個音再往下走。節奏：樂譜隨著節拍器準時前進，每個音都會計時。背譜：樂譜一小節一小節地隱去，你憑記憶彈。',
   'pieces.options': '選項',

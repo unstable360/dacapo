@@ -1876,6 +1876,11 @@ export const ja: Dictionary = {
   'pieces.mode.wait': '待機',
   'pieces.mode.rhythm': 'リズム',
   'pieces.mode.memory': '暗譜',
+  'pieces.chordMatching': '和音の判定',
+  'pieces.chordMatching.any': '順番は自由',
+  'pieces.chordMatching.hold': 'そろえて押さえる',
+  'pieces.chordMatching.strike': '同時に打鍵',
+  'pieces.chordMatching.spread': 'もう少しタイミングをそろえて弾きましょう。',
   'pieces.mode.help':
     '待機：音を弾くまで楽譜が待ちます。リズム：クリック音に合わせて楽譜がテンポどおりに進み、すべての音のタイミングを計ります。暗譜：楽譜が小節ごとに消えていき、覚えて弾きます。',
   'pieces.options': 'オプション',

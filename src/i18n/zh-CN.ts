@@ -1789,6 +1789,11 @@ export const zhCN: Dictionary = {
   'pieces.mode.wait': '等待',
   'pieces.mode.rhythm': '节奏',
   'pieces.mode.memory': '背谱',
+  'pieces.chordMatching': '和弦判定',
+  'pieces.chordMatching.any': '任意顺序',
+  'pieces.chordMatching.hold': '同时按住',
+  'pieces.chordMatching.strike': '同时按下',
+  'pieces.chordMatching.spread': '请让各音的起奏更接近。',
   'pieces.mode.help':
     '等待：乐谱等你弹完每个音再往下走。节奏：乐谱随节拍器按时往前走，每个音都会计时。背谱：乐谱一小节一小节地隐去，你凭记忆弹。',
   'pieces.options': '选项',

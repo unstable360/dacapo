@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Step } from './score.ts';
-import { press, startWait, waitRange, type PressResult, type WaitState } from './wait.ts';
+import { press, release, startWait, waitRange, type PressResult, type WaitState } from './wait.ts';
 
 function step(index: number, midis: number[], measure = index): Step {
   return {
@@ -109,6 +109,43 @@ describe('wait mode', () => {
     expect(startWait(steps, { first: 1, last: 2, start: 0 })!.current).toBe(1);
     expect(startWait(steps, { first: 1, last: 2, start: 3 })!.current).toBe(2);
     expect(startWait(steps, { first: 7, last: 9 })).toMatchObject({ first: 3, last: 3 });
+  });
+});
+
+describe('chord matching', () => {
+  const chords = [step(0, [60, 64, 67]), step(1, [60, 65, 69])];
+
+  it('keeps credit after release in Any order and withdraws it in Hold together', () => {
+    const any = press(chords, startWait(chords)!, 60, 0).state;
+    expect(release(any, 60)).toBe(any);
+    const hold = press(chords, startWait(chords, undefined, 'hold')!, 60, 0).state;
+    expect(release(hold, 64)).toBe(hold);
+    const onE = press(chords, release(hold, 60), 64, 20).state;
+    const onG = press(chords, onE, 67, 40);
+    expect(onG).toMatchObject({ kind: 'progress', state: { pressed: [64, 67] } });
+    expect(press(chords, onG.state, 60, 2000)).toMatchObject({ kind: 'complete' });
+  });
+
+  it.each(['hold', 'strike'] as const)('requires a new attack for a shared key in %s', (mode) => {
+    const first = press(chords, startWait(chords, undefined, mode)!, 60, 0).state;
+    const second = press(chords, first, 64, 10).state;
+    const next = press(chords, second, 67, 20);
+    expect(next).toMatchObject({ kind: 'complete', state: { current: 1, pressed: [] } });
+    const onF = press(chords, next.state, 65, 30).state;
+    const onA = press(chords, onF, 69, 40);
+    expect(onA).toMatchObject({ kind: 'progress', state: { pressed: [65, 69] } });
+    expect(press(chords, release(onA.state, 60), 60, 50).kind).toBe('finished');
+  });
+
+  it('rejects attacks outside 120 ms and uses the new attack when a key is re-struck', () => {
+    const first = press(chords, startWait(chords, undefined, 'strike')!, 60, 0).state;
+    const second = press(chords, first, 64, 100).state;
+    expect(press(chords, second, 60, 110)).toMatchObject({ kind: 'ignored', state: second });
+    const spread = press(chords, second, 67, 121);
+    expect(spread).toMatchObject({ kind: 'spread', state: { pressed: [60, 64, 67], wrong: 0 } });
+    const released = release(spread.state, 60);
+    expect(released.pressed).toEqual([64, 67]);
+    expect(press(chords, released, 60, 220).kind).toBe('complete');
   });
 });
 

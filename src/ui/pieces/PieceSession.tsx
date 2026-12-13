@@ -58,7 +58,13 @@ import {
   type Score,
   type Step,
 } from '../../core/score.ts';
-import { firstWaited, waitRange, type BarLoop, type WaitState } from '../../core/wait.ts';
+import {
+  CHORD_MATCHINGS,
+  firstWaited,
+  waitRange,
+  type BarLoop,
+  type WaitState,
+} from '../../core/wait.ts';
 import type { TakeState } from '../../core/takes.ts';
 import { pieceKey, transposedKey, TRANSPOSITIONS } from '../../core/transpose.ts';
 import { useT } from '../../i18n/index.ts';
@@ -121,6 +127,7 @@ import {
 } from './rhythmPrefs.ts';
 import { RhythmSummary } from './RhythmSummary.tsx';
 import { useRhythmPlayer } from './useRhythmPlayer.ts';
+import { isChordMatching, readChordMatching, writeChordMatching } from './waitPrefs.ts';
 import type { OpenPiece } from './usePiece.ts';
 import { useBarFormat } from './barFormat.ts';
 import { useBeyondWords } from './beyond.ts';
@@ -169,6 +176,7 @@ const MODES: readonly PracticeMode[] = ['wait', 'rhythm', 'memory'];
 const metricOf = (mode: PracticeMode): BarMetric =>
   mode === 'rhythm' ? 'timing' : mode === 'memory' ? 'memory' : 'hesitation';
 const WRONG_FLASH_MS = 350;
+const CHORD_CUE_MS = 1800;
 const HAND_CHOICES = ['right', 'left', 'both'] as const;
 const NO_KEYS: readonly number[] = [];
 const opposite = (hand: 'right' | 'left') => (hand === 'right' ? 'left' : 'right');
@@ -227,7 +235,8 @@ export function PieceSession({
   const { checksum } = practised.facts;
   // The key (docs/HARMONY.md, "Transposing (H4)"): the piece as practised, moved up to six
   // semitones either way. A progression is in the key its page was opened in.
-  const canTranspose = !isProgressionPieceId(piece.id);
+  const progression = isProgressionPieceId(piece.id);
+  const canTranspose = !progression;
   const [transposeChoice, setTransposeState] = useState(canTranspose ? prefs.transpose : 0);
   const shown = useMemo(() => inKey(practised, transposeChoice), [practised, transposeChoice]);
   const { score, transpose } = shown;
@@ -253,6 +262,7 @@ export function PieceSession({
   const review = usePieceReview(piece.id, piece.facts);
   const reviewOut = useReviewOut(piece.id);
   const [mode, setModeState] = useState<PracticeMode>(prefs.mode);
+  const [chordMatching, setChordMatching] = useState(readChordMatching);
   const [handsChoice, setHandsState] = useState<HandSelection>(prefs.hands);
   // A hand the piece has nothing for cannot be chosen: the other one is practised instead (a
   // lead sheet with its left hand as written has only the right; Both is then the right hand).
@@ -317,6 +327,8 @@ export function PieceSession({
   const inTime = beat.state !== 'stopped';
   const rhythmMode = mode === 'rhythm';
   const memoryMode = mode === 'memory';
+  const canMatchChords = mode === 'wait' && !progression;
+  const matching = canMatchChords ? chordMatching : 'any';
   /** Memory mode: how much of the score is shown (per piece, in this browser). */
   const [stage, setStageState] = useState<MemoryStage>(prefs.memoryStage);
 
@@ -417,13 +429,17 @@ export function PieceSession({
   );
   const [run, dispatch] = useReducer(
     runReducer,
-    { id: newRunId(), steps, range, memory },
+    { id: newRunId(), steps, range, memory, matching },
     startRun,
   );
-  // Any change of hands, bars, repeats or what is hidden starts over (React's pattern for state
-  // derived from props: set during render, before anything is painted).
-  if (run.steps !== steps || run.range !== range || run.memory !== memory)
-    dispatch({ type: 'restart', id: newRunId(), steps, range, memory });
+  // Changes to the steps, range, memory stage or matching start a fresh run before paint.
+  if (
+    run.steps !== steps ||
+    run.range !== range ||
+    run.memory !== memory ||
+    run.matching !== matching
+  )
+    dispatch({ type: 'restart', id: newRunId(), steps, range, memory, matching });
 
   const recorded = useMemo<RecordableRun>(
     () =>
@@ -580,7 +596,7 @@ export function PieceSession({
 
   const restart = () => {
     silence();
-    dispatch({ type: 'restart', id: newRunId(), steps, range, memory });
+    dispatch({ type: 'restart', id: newRunId(), steps, range, memory, matching });
     region.current?.focus({ preventScroll: true });
   };
 
@@ -607,14 +623,18 @@ export function PieceSession({
     [player, output],
   );
 
-  // Keys play the wait mode (except while the demo plays), or are timed in a rhythm run. Key-ups
-  // and pedals go to the run's take while it may be open (from a key sent to the run until a
-  // render says otherwise), so nothing else re-renders the page.
-  const keysTo = useRef({ rhythmMode, calibrating, playingBack: false });
+  // Key-ups update held chord credit and also go to the take while it is open. Pedals go only to
+  // the take. The input hub reports a physical release even with the sustain pedal down.
+  const keysTo = useRef({ rhythmMode, calibrating, playingBack: false, releaseChord: false });
   const takeOpen = useRef(false);
   const pedals = useRef<PedalPositions>(PEDALS_UP);
   useLayoutEffect(() => {
-    keysTo.current = { rhythmMode, calibrating, playingBack: playback !== null };
+    keysTo.current = {
+      rhythmMode,
+      calibrating,
+      playingBack: playback !== null,
+      releaseChord: matching !== 'any',
+    };
     takeOpen.current = rhythmMode
       ? rhythm.take !== null && !rhythmTakeDone(rhythm)
       : run.take !== null && !takeDone(run);
@@ -626,7 +646,8 @@ export function PieceSession({
           pedals.current = { ...pedals.current, [event.controller]: event.value };
         if (event.type === 'sustain' || keysTo.current.calibrating) return;
         if (event.type !== 'on') {
-          if (!takeOpen.current) return;
+          const releaseChord = event.type === 'off' && keysTo.current.releaseChord;
+          if (!takeOpen.current && !releaseChord) return;
           const input: TakeInput =
             event.type === 'pedal'
               ? {
@@ -638,6 +659,7 @@ export function PieceSession({
               : { type: 'off', midi: event.midi, time: event.time };
           if (keysTo.current.rhythmMode) dispatchRhythm({ type: 'input', input });
           else if (player.getState() === 'stopped') dispatch({ type: 'input', input });
+          else if (releaseChord) dispatch({ type: 'input', input, record: false });
           return;
         }
         if (keysTo.current.rhythmMode) {
@@ -754,8 +776,22 @@ export function PieceSession({
     setMetric(metricOf(next));
     writePiecePrefs(piece.id, { mode: next });
     // The memory of the new mode is set as the page renders again: a restart follows there.
-    dispatch({ type: 'restart', id: newRunId(), steps, range, memory });
+    dispatch({
+      type: 'restart',
+      id: newRunId(),
+      steps,
+      range,
+      memory,
+      matching: next === 'wait' && !progression ? chordMatching : 'any',
+    });
     dispatchRhythm({ type: 'reset', id: newRunId() });
+  }
+
+  function changeChordMatching(value: string) {
+    if (!isChordMatching(value) || value === chordMatching) return;
+    silence();
+    setChordMatching(value);
+    writeChordMatching(value);
   }
 
   function changeTempo(next: number) {
@@ -794,6 +830,13 @@ export function PieceSession({
     return () => clearTimeout(id);
   }, [wrongKey]);
   const wrong = useMemo(() => new Set(wrongKey ? [wrongKey.midi] : []), [wrongKey]);
+
+  const spreadAt = run.spreadAt;
+  useEffect(() => {
+    if (spreadAt === null) return;
+    const id = setTimeout(() => dispatch({ type: 'clearSpread', at: spreadAt }), CHORD_CUE_MS);
+    return () => clearTimeout(id);
+  }, [spreadAt]);
 
   // Memory mode (docs/PIECES.md, "Memorising"): a wrong key in a hidden bar shows the step's notes
   // for a moment; Peek (the P key, or the button, held) shows the bar; Start anywhere shows its
@@ -1731,6 +1774,22 @@ export function PieceSession({
             <div className="piece-options-group">
               <p className="piece-options-heading">{t('pieces.options.group.score')}</p>
               {memoryMode && <MemoryStageSelect stage={stage} onChange={setStage} />}
+              {canMatchChords && (
+                <label className="piece-option">
+                  <span className="piece-control-label">{t('pieces.chordMatching')}</span>
+                  <select
+                    className="is-compact"
+                    value={chordMatching}
+                    onChange={(e) => changeChordMatching(e.target.value)}
+                  >
+                    {CHORD_MATCHINGS.map((choice) => (
+                      <option key={choice} value={choice}>
+                        {t(`pieces.chordMatching.${choice}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               {canTranspose && (
                 <label className="piece-option">
@@ -2392,6 +2451,11 @@ export function PieceSession({
             />
           )}
           <div className="piece-notes">
+            {matching === 'strike' && !listening && (
+              <p className={spreadAt === null ? 'visually-hidden' : 'muted'} role="status">
+                {spreadAt !== null && t('pieces.chordMatching.spread')}
+              </p>
+            )}
             {scoreStatus.state === 'ready' && scoreStatus.unplaced > 0 && (
               <p className="muted">{t('pieces.unplaced', { n: scoreStatus.unplaced })}</p>
             )}

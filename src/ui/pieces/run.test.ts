@@ -110,6 +110,38 @@ describe('a wait-mode run', () => {
     expect(fresh).toMatchObject({ records: [], startedAt: null, ended: false });
   });
 
+  it('withdraws chord credit on key-up with the pedal down and records the take', () => {
+    let run = startRun({ ...runFor('left'), matching: 'hold' });
+    run = play(run, [48]);
+    run = runReducer(run, {
+      type: 'input',
+      input: { type: 'pedal', controller: 64, value: 127, time: 10 },
+    });
+    run = runReducer(run, { type: 'input', input: { type: 'off', midi: 48, time: 20 } });
+    expect(run.wait?.pressed).toEqual([]);
+    expect(run.take?.held).toEqual([]);
+    run = play(run, [55], 30);
+    expect(run.records).toHaveLength(0);
+    run = play(run, [48], 2000);
+    expect(run.records).toHaveLength(1);
+  });
+
+  it('completes a step with a written tie without re-striking the tied key', () => {
+    const s = score();
+    const head = s.notes.find((n) => n.id === 'r0a')!;
+    head.tieStart = true;
+    s.notes.push({ ...head, id: 'tie', onset: Q, tieStart: false, tieStop: true });
+    const steps = buildSteps(s, 'right');
+    expect(steps[1]).toMatchObject({ midis: [74], heldIds: ['tie'] });
+    const run = startRun({
+      id: 'run',
+      steps,
+      range: { first: 0, last: 1, loop: false },
+      matching: 'strike',
+    });
+    expect(play(run, [72, 74]).wait?.finished).toBe(true);
+  });
+
   it('remembers the last wrong key for the flash, and ignores keys once finished', () => {
     let run = runFor('right');
     run = runReducer(run, { type: 'press', midi: 60, velocity: 64, time: 5, at: EPOCH + 5 });

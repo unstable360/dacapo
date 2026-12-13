@@ -1860,6 +1860,11 @@ export const ko: Dictionary = {
   'pieces.mode.wait': '기다리기',
   'pieces.mode.rhythm': '리듬',
   'pieces.mode.memory': '암보',
+  'pieces.chordMatching': '화음 판정',
+  'pieces.chordMatching.any': '순서 자유',
+  'pieces.chordMatching.hold': '함께 누르고 있기',
+  'pieces.chordMatching.strike': '동시에 누르기',
+  'pieces.chordMatching.spread': '음이 더 비슷한 타이밍에 나도록 쳐 보세요.',
   'pieces.mode.help':
     '기다리기: 음을 칠 때마다 악보가 기다려 줘요. 리듬: 클릭 소리에 맞춰 악보가 박자대로 움직이고, 모든 음의 타이밍을 재요. 암보: 악보가 마디마다 가려지고, 외워서 쳐요.',
   'pieces.options': '옵션',

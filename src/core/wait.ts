@@ -1,8 +1,8 @@
-// Wait mode: the cursor waits on a step until every key of it has been pressed, in any order.
-// Only key-downs count, so a key still held from an earlier step never completes a new one; the
-// score has to ask for it again and it has to be pressed again. Wrong keys are counted, never
-// blocking. A step with grace notes or an ornament waits for its principal: the ornament's other
-// keys, in any order, count as neither right nor wrong, on the step and after it until a key of
+// Wait mode: the cursor waits for the current step's keys. By default any order counts; Pieces
+// can also require the keys to overlap or their attacks to be close together. Each step asks for
+// fresh attacks; tied continuations are already excluded by buildSteps. Wrong keys are counted,
+// never blocking. A step with grace notes or an ornament waits for its principal: the ornament's
+// other keys count as neither right nor wrong, on the step and after it until a key of
 // the steps that follow is played (docs/EXPRESSION.md, "Playing them").
 //
 // On a keyboard with fewer keys (docs/PERSONAL.md, "The instrument's keys") a step waits for the
@@ -12,6 +12,10 @@
 
 import { firstOccurrence, resolveLoop, type PlayedMeasure } from './repeats.ts';
 import type { Step } from './score.ts';
+
+export const CHORD_MATCHINGS = ['any', 'hold', 'strike'] as const;
+export type ChordMatching = (typeof CHORD_MATCHINGS)[number];
+export const CHORD_ATTACK_WINDOW_MS = 120;
 
 export interface WaitRange {
   /** Step indices, inclusive. */
@@ -26,8 +30,12 @@ export interface WaitRange {
 export interface WaitState {
   /** Index into the step list. */
   current: number;
-  /** Keys of the current step pressed since it appeared. */
+  /** Keys credited on the current step. In the overlap modes they must still be held. */
   pressed: readonly number[];
+  /** Absent in Any order mode. */
+  matching?: Exclude<ChordMatching, 'any'>;
+  /** Attack times of the current step's held keys, tracked only in strike mode. */
+  attacks?: ReadonlyMap<number, number>;
   /** Wrong presses on the current step. */
   wrong: number;
   /**
@@ -93,7 +101,7 @@ interface Completed {
 }
 
 export type PressResult =
-  | { kind: 'progress' | 'wrong' | 'ignored'; state: WaitState }
+  | { kind: 'progress' | 'spread' | 'wrong' | 'ignored'; state: WaitState }
   /** A key the app plays for the player (beyond their keyboard), struck all the same. */
   | { kind: 'given'; state: WaitState }
   /**
@@ -158,7 +166,11 @@ export function firstWaited(
  * A run over `steps`; null when there is nothing to play. It begins on the first step at or
  * after `start` that has a key of the player's (`firstWaited`).
  */
-export function startWait(steps: readonly Step[], range?: Partial<WaitRange>): WaitState | null {
+export function startWait(
+  steps: readonly Step[],
+  range?: Partial<WaitRange>,
+  matching: ChordMatching = 'any',
+): WaitState | null {
   const begin = firstWaited(steps, range);
   if (!begin) return null;
   const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi));
@@ -170,6 +182,8 @@ export function startWait(steps: readonly Step[], range?: Partial<WaitRange>): W
   return {
     current,
     pressed: [],
+    ...(matching !== 'any' && { matching }),
+    ...(matching === 'strike' && { attacks: new Map<number, number>() }),
     wrong: 0,
     since: null,
     first,
@@ -180,6 +194,15 @@ export function startWait(steps: readonly Step[], range?: Partial<WaitRange>): W
     ...(lead.length > 0 && { lead }),
     ...(given && { given }),
   };
+}
+
+/** Withdraws credit for a released key in the overlap modes. */
+export function release(state: WaitState, midi: number): WaitState {
+  if (!state.matching || state.finished || !state.pressed.includes(midi)) return state;
+  const pressed = state.pressed.filter((key) => key !== midi);
+  const attacks = state.attacks && new Map(state.attacks);
+  attacks?.delete(midi);
+  return { ...state, pressed, ...(attacks && { attacks }) };
 }
 
 export function press(
@@ -214,9 +237,18 @@ export function press(
   }
   // A key of the step ends an ornament still going on, unless it is one of its keys.
   const kept = inCarry ? carry : null;
-  const pressed = state.pressed.includes(midi) ? state.pressed : [...state.pressed, midi];
+  const credited = state.pressed.includes(midi);
+  if (credited && state.matching) return { kind: 'ignored', state };
+  const pressed = credited ? state.pressed : [...state.pressed, midi];
+  const attacks = state.attacks && new Map(state.attacks).set(midi, time);
+  const played = { ...state, since, pressed, carry: kept, ...(attacks && { attacks }) };
   if (pressed.length < step.midis.length) {
-    return { kind: 'progress', state: { ...state, since, pressed, carry: kept } };
+    return { kind: 'progress', state: played };
+  }
+  if (attacks) {
+    const times = [...attacks.values()];
+    if (Math.max(...times) - Math.min(...times) > CHORD_ATTACK_WINDOW_MS)
+      return { kind: 'spread', state: played };
   }
   const record: StepRecord = {
     step: state.current,
@@ -255,7 +287,7 @@ export function press(
         }
       : {};
   // The state without what the step completed has settled: its lead is recorded with it.
-  const rest: WaitState = { ...state };
+  const rest: WaitState = { ...played };
   delete rest.lead;
   delete rest.given;
   if (atEnd && !state.loop) {
@@ -264,7 +296,7 @@ export function press(
       kind: 'finished',
       record,
       ...passed,
-      state: { ...rest, pressed, since, finished: true, carry: next, ...(given && { given }) },
+      state: { ...rest, finished: true, carry: next, ...(given && { given }) },
     };
   }
   const given = givenIn(steps, [state.current, ...after, following]);
@@ -276,6 +308,7 @@ export function press(
       ...rest,
       current: following,
       pressed: [],
+      ...(attacks && { attacks: new Map<number, number>() }),
       wrong: 0,
       since: time,
       laps: atEnd ? state.laps + 1 : state.laps,

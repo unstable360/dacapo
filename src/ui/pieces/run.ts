@@ -11,7 +11,9 @@ import {
 import {
   pauseClock,
   press,
+  release,
   startWait,
+  type ChordMatching,
   type StepRecord,
   type WaitRange,
   type WaitState,
@@ -37,6 +39,7 @@ export interface Run {
   id: string;
   steps: readonly Step[];
   range: WaitRange | null;
+  matching: ChordMatching;
   wait: WaitState | null;
   records: RunRecord[];
   /** The first key of the run (performance.now() clock), and the same in epoch ms. */
@@ -49,6 +52,8 @@ export interface Run {
    * `step` is the step it fell on.
    */
   wrongKey: { midi: number; at: number; step: number } | null;
+  /** The most recent chord whose attacks were too far apart. */
+  spreadAt: number | null;
   /**
    * What was played, from the run's first key (docs/EXPRESSION.md, "Takes"); after the run ends it
    * still takes the releases of the keys held then (and the pedals meanwhile).
@@ -66,6 +71,7 @@ export type RunAction =
       id: string;
       steps: readonly Step[];
       range: WaitRange | null;
+      matching?: ChordMatching;
       memory?: MemoryRun | null;
     }
   /**
@@ -80,12 +86,13 @@ export type RunAction =
       at: number;
       pedals?: PedalPositions;
     }
-  /** A key up or a pedal: for the take only. */
-  | { type: 'input'; input: TakeInput }
+  /** Key ups also withdraw chord credit. During a demo they go only to Wait mode. */
+  | { type: 'input'; input: TakeInput; record?: false }
   /** The demo plays: the current step's clock starts again at the next key. */
   | { type: 'pauseClock' }
   | { type: 'end' }
   | { type: 'clearWrong'; key: Run['wrongKey'] }
+  | { type: 'clearSpread'; at: number }
   /** Memory mode: the player peeked at the current bar. */
   | { type: 'peek' };
 
@@ -100,17 +107,23 @@ export function startRun({
   steps,
   range,
   memory = null,
-}: Pick<Run, 'id' | 'steps' | 'range'> & { memory?: MemoryRun | null }): Run {
+  matching = 'any',
+}: Pick<Run, 'id' | 'steps' | 'range'> & {
+  memory?: MemoryRun | null;
+  matching?: ChordMatching;
+}): Run {
   return {
     id,
     steps,
     range,
-    wait: range ? startWait(steps, range) : null,
+    matching,
+    wait: range ? startWait(steps, range, matching) : null,
     records: [],
     startedAt: null,
     startedEpoch: null,
     ended: false,
     wrongKey: null,
+    spreadAt: null,
     take: null,
     memory,
     prompts: 0,
@@ -127,20 +140,28 @@ export function runReducer(run: Run, action: RunAction): Run {
     case 'restart':
       return startRun(action);
     case 'end':
-      return run.startedAt === null ? run : { ...run, ended: true };
+      return run.startedAt === null ? run : { ...run, ended: true, spreadAt: null };
     case 'pauseClock':
       return run.wait && run.wait.since !== null && !run.wait.finished
-        ? { ...run, wait: pauseClock(run.wait) }
+        ? { ...run, wait: pauseClock(run.wait), spreadAt: null }
         : run;
     case 'clearWrong':
       return run.wrongKey === action.key ? { ...run, wrongKey: null } : run;
+    case 'clearSpread':
+      return run.spreadAt === action.at ? { ...run, spreadAt: null } : run;
     case 'peek':
       return run.wait && !run.wait.finished && !run.ended && stepHidden(run)
         ? { ...run, prompts: run.prompts + 1 }
         : run;
-    case 'input':
-      if (!run.take || takeDone(run)) return run;
-      return { ...run, take: takeInput(run.take, action.input) };
+    case 'input': {
+      const { input } = action;
+      const wait = run.wait && input.type === 'off' ? release(run.wait, input.midi) : run.wait;
+      const take =
+        action.record !== false && run.take && !takeDone(run)
+          ? takeInput(run.take, input)
+          : run.take;
+      return wait === run.wait && take === run.take ? run : { ...run, wait, take };
+    }
     case 'press': {
       if (!run.wait || run.ended) return run;
       const result = press(run.steps, run.wait, action.midi, action.time);
@@ -185,6 +206,7 @@ export function runReducer(run: Run, action: RunAction): Run {
             ]
           : run.records,
         prompts: completed ? 0 : prompts,
+        spreadAt: completed ? null : result.kind === 'spread' ? action.time : run.spreadAt,
         wrongKey:
           result.kind === 'wrong'
             ? { midi: action.midi, at: action.time, step: run.wait.current }

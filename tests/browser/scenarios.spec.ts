@@ -98,6 +98,84 @@ test('piece: wrong notes wait, computer keys advance, and reload resets the run'
   await expect(page.getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0);
 });
 
+async function openChordPractice(page: Page) {
+  await page.goto(scenarioURL('piece'));
+  const score = page.getByRole('img', { name: 'Score: Ode to Joy', exact: true });
+  await expect(score.locator('svg').first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Both', exact: true }).check();
+  const options = page.getByText('Options', { exact: true });
+  return { score, options, matching: page.getByRole('combobox', { name: 'Chord matching' }) };
+}
+
+test('piece: Hold together clears released notes, and Any order still credits them', async ({
+  page,
+}) => {
+  const { score, options, matching } = await openChordPractice(page);
+  const pressed = score.locator('.is-pressed');
+  const first = page.getByText('Bar 1 · beat 1 · step 1 of 15', { exact: true });
+  const second = page.getByText('Bar 1 · beat 2 · step 2 of 15', { exact: true });
+  await options.click();
+  await expect(matching).toHaveValue('hold');
+  await options.click();
+
+  // The opening step asks for C3 and E4. Z/X shift the computer keyboard by an octave.
+  await page.keyboard.press('z');
+  await page.keyboard.down('a');
+  await expect(pressed).toHaveCount(1);
+  await page.keyboard.up('a');
+  await expect(pressed).toHaveCount(0);
+  await page.keyboard.press('x');
+  await page.keyboard.down('d');
+  await expect(first).toBeVisible();
+  await page.keyboard.press('z');
+  await page.keyboard.press('a');
+  await expect(second).toBeVisible();
+  await expect(pressed).toHaveCount(0);
+  await page.keyboard.up('d');
+
+  await options.click();
+  await matching.selectOption('any');
+  await options.click();
+  await page.keyboard.press('a');
+  await expect(pressed).toHaveCount(1);
+  await page.keyboard.press('x');
+  await page.keyboard.press('d');
+  await expect(second).toBeVisible();
+
+  await page.getByRole('radio', { name: 'Rhythm', exact: true }).check();
+  await options.click();
+  await expect(matching).toHaveCount(0);
+});
+
+test('piece: Strike together gives a timing cue and accepts a close retry', async ({ page }) => {
+  const { score, options, matching } = await openChordPractice(page);
+  await options.click();
+  await matching.selectOption('strike');
+  await options.click();
+
+  await page.keyboard.press('z');
+  await page.keyboard.down('a');
+  // Hold the octave shortcut long enough to space the two attacks beyond the window.
+  await page.keyboard.press('x', { delay: 200 });
+  await page.keyboard.down('d');
+  await expect(score.locator('.is-pressed')).toHaveCount(2);
+  const cue = page.getByRole('status').filter({ hasText: 'Play the notes closer together.' });
+  await expect(cue).toBeVisible();
+  await page.keyboard.up('a');
+  await page.keyboard.up('d');
+  await page.evaluate(() => {
+    // Send both attacks in one task so transport latency cannot skew their timestamps.
+    for (const code of ['KeyZ', 'KeyA', 'KeyX', 'KeyD']) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code, cancelable: true }));
+    }
+    for (const code of ['KeyA', 'KeyD']) {
+      window.dispatchEvent(new KeyboardEvent('keyup', { code }));
+    }
+  });
+  await expect(page.getByText('Bar 1 · beat 2 · step 2 of 15', { exact: true })).toBeVisible();
+  await expect(cue).toHaveCount(0);
+});
+
 test('a second scenario tab cannot reset the first, then can start after it closes', async ({
   page,
   context,
